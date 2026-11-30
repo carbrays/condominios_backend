@@ -1,8 +1,19 @@
 const condominiosRepo = require('./condominios.repository');
 const auditoriaService = require('../auditoria/auditoria.service');
+const storageService = require('../../services/storage.service');
 const { emitToCondominio } = require('../../services/socket.service');
 
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic']);
+
 class CondominiosService {
+  async saveCondominioImage(file) {
+    if (!file) return undefined;
+    if (!ALLOWED_IMAGE_MIMES.has(file.mimetype)) {
+      throw { statusCode: 400, message: 'Formato de imagen no válido. Use JPG, PNG, WEBP o HEIC.', code: 'INVALID_IMAGE_TYPE' };
+    }
+    return storageService.saveFile(file, 'condominios');
+  }
+
   async listar(query) {
     return condominiosRepo.listar(query);
   }
@@ -15,12 +26,17 @@ class CondominiosService {
     return condominio;
   }
 
-  async create(data, usuarioId) {
+  async create(data, usuarioId, file = null) {
     if (!data.nombre || !data.direccion || !data.ciudad) {
       throw { statusCode: 400, message: 'Nombre, dirección y ciudad son requeridos', code: 'VALIDATION_ERROR' };
     }
 
-    const nuevo = await condominiosRepo.create(data);
+    const payload = { ...data };
+    if (file) {
+      payload.logo_url = await this.saveCondominioImage(file);
+    }
+
+    const nuevo = await condominiosRepo.create(payload);
 
     await auditoriaService.registrar({
       usuarioId,
@@ -34,9 +50,19 @@ class CondominiosService {
     return nuevo;
   }
 
-  async update(id, data, usuarioId) {
+  async update(id, data, usuarioId, file = null) {
     const anterior = await this.findById(id);
-    const actualizado = await condominiosRepo.update(id, data);
+    const payload = { ...data };
+
+    if (file) {
+      payload.logo_url = await this.saveCondominioImage(file);
+    }
+
+    const actualizado = await condominiosRepo.update(id, payload);
+
+    if (file && anterior.logo_url && anterior.logo_url.startsWith('/uploads/')) {
+      await storageService.deleteFile(anterior.logo_url);
+    }
 
     await auditoriaService.registrar({
       usuarioId,

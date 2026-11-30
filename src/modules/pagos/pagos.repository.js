@@ -26,7 +26,50 @@ class PagosRepository {
     return rows[0];
   }
 
-  async listarPagos(condominioId, { estado, unidadId, page = 1, limit = 50 }) {
+  async findCuentaById(id, condominioId) {
+    const { rows } = await query(
+      `SELECT * FROM cuentas_bancarias_qr WHERE id = $1 AND condominio_id = $2 AND activo = TRUE`,
+      [id, condominioId]
+    );
+    return rows[0] || null;
+  }
+
+  async updateCuentaBancaria(id, condominioId, data) {
+    const { rows } = await query(
+      `UPDATE cuentas_bancarias_qr
+       SET banco = COALESCE($1, banco),
+           tipo_cuenta = COALESCE($2, tipo_cuenta),
+           numero_cuenta = COALESCE($3, numero_cuenta),
+           titular = COALESCE($4, titular),
+           qr_imagen_url = COALESCE($5, qr_imagen_url),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6 AND condominio_id = $7 AND activo = TRUE
+       RETURNING *;`,
+      [
+        data.banco || null,
+        data.tipo_cuenta || null,
+        data.numero_cuenta || null,
+        data.titular || null,
+        data.qr_imagen_url || null,
+        id,
+        condominioId
+      ]
+    );
+    return rows[0] || null;
+  }
+
+  async deactivateCuentaBancaria(id, condominioId) {
+    const { rows } = await query(
+      `UPDATE cuentas_bancarias_qr
+       SET activo = FALSE, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND condominio_id = $2
+       RETURNING *;`,
+      [id, condominioId]
+    );
+    return rows[0] || null;
+  }
+
+  async listarPagos(condominioId, { estado, unidadId, usuarioId, metodo, page = 1, limit = 50 }) {
     const offset = (page - 1) * limit;
     let sql = `
       SELECT p.*, 
@@ -38,7 +81,7 @@ class PagosRepository {
       FROM pagos p
       JOIN unidades u ON p.unidad_id = u.id
       JOIN usuarios us ON p.usuario_id = us.id
-      JOIN personas per ON us.persona_id = per.id
+      LEFT JOIN personas per ON us.persona_id = per.id
       LEFT JOIN expensas e ON p.expensa_id = e.id
       LEFT JOIN usuarios val_us ON p.validado_por = val_us.id
       LEFT JOIN personas val_per ON val_us.persona_id = val_per.id
@@ -54,6 +97,14 @@ class PagosRepository {
     if (unidadId) {
       sql += ` AND p.unidad_id = $${idx++}`;
       params.push(unidadId);
+    }
+    if (usuarioId) {
+      sql += ` AND p.usuario_id = $${idx++}`;
+      params.push(usuarioId);
+    }
+    if (metodo) {
+      sql += ` AND p.metodo_pago = $${idx++}`;
+      params.push(metodo);
     }
 
     const countRes = await query(`SELECT COUNT(*) FROM (${sql}) sub`, params);

@@ -64,6 +64,37 @@ class PersonasService {
     const anterior = await this.findById(id);
     const actualizada = await personasRepo.update(id, data);
 
+    if (!anterior.usuario_id && data.crear_usuario) {
+      const password = (data.password || '').trim() || 'password123';
+      const hash = await bcrypt.hash(password, 10);
+      await query(
+        `INSERT INTO usuarios (persona_id, password_hash, activo)
+         VALUES ($1, $2, TRUE)
+         RETURNING id, activo;`,
+        [id, hash]
+      );
+    } else if (anterior.usuario_id) {
+      const updates = [];
+      const params = [];
+      let idx = 1;
+      if (data.usuario_activo !== undefined) {
+        updates.push(`activo = $${idx++}`);
+        params.push(!!data.usuario_activo);
+      }
+      if (data.password && data.password.trim()) {
+        const hash = await bcrypt.hash(data.password.trim(), 10);
+        updates.push(`password_hash = $${idx++}`);
+        params.push(hash);
+      }
+      if (updates.length > 0) {
+        params.push(anterior.usuario_id);
+        await query(
+          `UPDATE usuarios SET ${updates.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = $${idx}`,
+          params
+        );
+      }
+    }
+
     await auditoriaService.registrar({
       usuarioId,
       accion: 'PERSONA_ACTUALIZADA',

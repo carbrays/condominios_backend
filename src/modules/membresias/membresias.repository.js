@@ -51,7 +51,11 @@ class MembresiasRepository {
       `INSERT INTO membresias (usuario_id, condominio_id, rol_id, estado, fecha_inicio, fecha_fin)
        VALUES ($1, $2, $3, $4, COALESCE($5, CURRENT_DATE), $6)
        ON CONFLICT (usuario_id, condominio_id, rol_id)
-       DO UPDATE SET estado = EXCLUDED.estado, updated_at = CURRENT_TIMESTAMP
+       DO UPDATE SET
+         estado = EXCLUDED.estado,
+         deleted_at = NULL,
+         deleted_by = NULL,
+         updated_at = CURRENT_TIMESTAMP
        RETURNING *;`,
       [
         data.usuario_id,
@@ -65,16 +69,16 @@ class MembresiasRepository {
     return rows[0];
   }
 
-  async updateEstado(id, estado, deletedBy = null) {
+  async updateEstado(id, estado, condominioId, deletedBy = null) {
     const { rows } = await query(
       `UPDATE membresias 
        SET estado = $1, 
            updated_at = CURRENT_TIMESTAMP,
-           deleted_at = CASE WHEN $1 = 'REVOCADO' THEN CURRENT_TIMESTAMP ELSE deleted_at END,
-           deleted_by = CASE WHEN $1 = 'REVOCADO' THEN $3 ELSE deleted_by END
-       WHERE id = $2
+           deleted_at = CASE WHEN $1 = 'REVOCADO' THEN CURRENT_TIMESTAMP ELSE NULL END,
+           deleted_by = CASE WHEN $1 = 'REVOCADO' THEN $3 ELSE NULL END
+       WHERE id = $2 AND condominio_id = $4 AND deleted_at IS NULL
        RETURNING *;`,
-      [estado, parseInt(id, 10), deletedBy]
+      [estado, parseInt(id, 10), deletedBy, parseInt(condominioId, 10)]
     );
     return rows[0] || null;
   }

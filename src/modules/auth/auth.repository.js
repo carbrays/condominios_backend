@@ -32,7 +32,27 @@ class AuthRepository {
     );
   }
 
+  async isSuperAdmin(usuarioId) {
+    const { rows } = await query(
+      `SELECT 1 FROM membresias WHERE usuario_id = $1 AND rol_id = 'SUPER_ADMIN' AND estado = 'ACTIVO' LIMIT 1`,
+      [usuarioId]
+    );
+    return rows.length > 0;
+  }
+
   async getCondominiosByUsuario(usuarioId) {
+    const esSuperAdmin = await this.isSuperAdmin(usuarioId);
+    if (esSuperAdmin) {
+      const { rows } = await query(
+        `SELECT c.id, c.nombre, c.direccion, c.ciudad, c.logo_url, c.estado as estado_condominio,
+                'SUPER_ADMIN'::varchar as rol_id, 'ACTIVO'::varchar as estado_membresia, c.created_at as fecha_inicio
+         FROM condominios c
+         WHERE c.deleted_at IS NULL
+         ORDER BY c.nombre ASC`
+      );
+      return rows;
+    }
+
     const { rows } = await query(
       `SELECT c.id, c.nombre, c.direccion, c.ciudad, c.logo_url, c.estado as estado_condominio,
               m.rol_id, m.estado as estado_membresia, m.fecha_inicio

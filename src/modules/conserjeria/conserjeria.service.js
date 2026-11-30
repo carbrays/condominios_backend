@@ -249,19 +249,41 @@ class ConserjeriaService {
             resultados.push({ sync_uuid, status: 'SYNCED', id: existente.rows[0].id, duplicate: true });
           }
         } else if (tipo === 'REGISTRAR_PAQUETE') {
-          const p = await conserjeriaRepo.registrarPaquete({
-            ...payload,
-            condominio_id: condominioId,
-            recibido_por: conserjeId
-          });
-          resultados.push({ sync_uuid, status: 'SYNCED', id: p.id });
+          const existentePaq = await query(
+            `SELECT id FROM paqueteria
+             WHERE condominio_id = $1 AND unidad_id = $2 AND descripcion = $3
+               AND created_at >= (CURRENT_TIMESTAMP - INTERVAL '1 hour')
+             LIMIT 1`,
+            [condominioId, payload.unidad_id, payload.descripcion || 'Paquete']
+          );
+          if (existentePaq.rows.length === 0) {
+            const p = await conserjeriaRepo.registrarPaquete({
+              ...payload,
+              condominio_id: condominioId,
+              recibido_por: conserjeId
+            });
+            resultados.push({ sync_uuid, status: 'SYNCED', id: p.id });
+          } else {
+            resultados.push({ sync_uuid, status: 'SYNCED', id: existentePaq.rows[0].id, duplicate: true });
+          }
         } else if (tipo === 'REGISTRAR_BITACORA') {
-          const b = await conserjeriaRepo.registrarNovedadBitacora({
-            ...payload,
-            condominio_id: condominioId,
-            usuario_id: conserjeId
-          });
-          resultados.push({ sync_uuid, status: 'SYNCED', id: b.id });
+          const existenteBit = await query(
+            `SELECT id FROM bitacora_conserjeria
+             WHERE condominio_id = $1 AND usuario_id = $2 AND turno = $3 AND detalle = $4
+               AND created_at >= (CURRENT_TIMESTAMP - INTERVAL '1 hour')
+             LIMIT 1`,
+            [condominioId, conserjeId, payload.turno || 'DIURNO', payload.detalle]
+          );
+          if (existenteBit.rows.length === 0) {
+            const b = await conserjeriaRepo.registrarNovedadBitacora({
+              ...payload,
+              condominio_id: condominioId,
+              usuario_id: conserjeId
+            });
+            resultados.push({ sync_uuid, status: 'SYNCED', id: b.id });
+          } else {
+            resultados.push({ sync_uuid, status: 'SYNCED', id: existenteBit.rows[0].id, duplicate: true });
+          }
         }
       } catch (err) {
         resultados.push({ sync_uuid: op.sync_uuid, status: 'ERROR', error: err.message });
@@ -269,6 +291,143 @@ class ConserjeriaService {
     }
 
     return resultados;
+  }
+
+  // --- BOTÓN DE PÁNICO / EMERGENCIA ---
+  async activarPanico(condominioId, data = {}, usuarioId) {
+    const tipoEmergencia = (data.tipo || 'SEGURIDAD').toUpperCase();
+    const descripcion = data.descripcion?.trim() || 'Alerta de pánico activada desde la aplicación móvil';
+
+    // Obtener datos del residente y su unidad activa en el condominio
+    const { rows: userRows } = await query(
+      `SELECT u.id as usuario_id, p.nombres, p.apellidos, p.telefono,
+              un.codigo as unidad_codigo
+       FROM usuarios u
+       JOIN personas p ON u.persona_id = p.id
+       LEFT JOIN (
+         SELECT unidad_id, persona_id FROM contratos_residencia WHERE estado = 'ACTIVO'
+         UNION
+         SELECT unidad_id, persona_id FROM unidad_propietarios WHERE estado = 'ACTIVO'
+       ) rel ON rel.persona_id = p.id
+       LEFT JOIN unidades un ON rel.unidad_id = un.id AND un.condominio_id = $1
+       WHERE u.id = $2
+       LIMIT 1`,
+      [condominioId, usuarioId]
+    );
+
+    const user = userRows[0] || {};
+    const residenteNombre = [user.nombres, user.apellidos].filter(Boolean).join(' ') || 'Residente';
+    const unidadTexto = user.unidad_codigo || 'Unidad no especificada';
+
+    const detalle = `[PÁNICO - ${tipoEmergencia}] ${residenteNombre} (${unidadTexto}): ${descripcion}`;
+
+    // Registrar en bitácora de conserjería para trazabilidad
+    const registro = await conserjeriaRepo.registrarNovedadBitacora({
+      condominio_id: condominioId,
+      usuario_id: usuarioId,
+      turno: 'EMERGENCIA',
+      tipo_evento: 'INCIDENTE',
+      detalle,
+      adjunto_url: null
+    });
+
+    const alertaPayload = {
+      id: registro.id,
+      condominio_id: condominioId,
+      tipo: tipoEmergencia,
+      residente: residenteNombre,
+      telefono: user.telefono || null,
+      unidad: unidadTexto,
+      descripcion,
+      fecha: new Date().toISOString()
+    };
+
+    // Emitir evento en tiempo real a todo el canal del condominio (portería/admin)
+    emitToCondominio(condominioId, 'emergencia.panico', alertaPayload);
+
+    // Notificar con prioridad alta a Conserjes y Administradores del condominio
+    const { rows: personal } = await query(
+      `SELECT DISTINCT usuario_id
+       FROM membresias
+       WHERE condominio_id = $1
+         AND estado = 'ACTIVO'
+         AND rol_id IN ('CONSERJE', 'ADMIN', 'DIRECTORIO')`,
+      [condominioId]
+    );
+
+    for (const p of personal) {
+      await notificationService.notifyUser(p.usuario_id, {
+        condominioId,
+        titulo: `🚨 EMERGENCIA (${tipoEmergencia}) - ${unidadTexto}`,
+        mensaje: `${residenteNombre} activó el botón de pánico: ${descripcion}`,
+        tipo: 'EMERGENCIA_PANICO',
+        dataPayload: alertaPayload
+      });
+    }
+
+    await auditoriaService.registrar({
+      condominioId,
+      usuarioId,
+      accion: 'ACTIVAR_PANICO',
+      entidad: 'bitacora_conserjeria',
+      entidadId: registro.id,
+      datosNuevos: alertaPayload
+    });
+
+    return alertaPayload;
+  }
+
+  // --- NOTIFICACIÓN INSTANTÁNEA DE PORTERÍA (RF-11) ---
+  async notificarRapido(condominioId, data, conserjeId) {
+    const { unidad_id, tipo = 'VISITA', mensaje } = data;
+    if (!unidad_id) {
+      throw { statusCode: 400, message: 'unidad_id es requerido', code: 'VALIDATION_ERROR' };
+    }
+
+    const titulos = {
+      VISITA: '🚪 Llegada de Visita en Portería',
+      DELIVERY: '🛵 Delivery / Pedido en Portería',
+      CORRESPONDENCIA: '✉️ Correspondencia Recibida',
+      EMERGENCIA: '⚠️ Aviso Urgente de Conserjería'
+    };
+
+    const mensajesDefault = {
+      VISITA: 'Tienes una visita esperando en recepción.',
+      DELIVERY: 'Tu pedido / delivery ha llegado a portería.',
+      CORRESPONDENCIA: 'Ha llegado correspondencia para tu departamento.',
+      EMERGENCIA: 'Por favor comunícate con conserjería de inmediato.'
+    };
+
+    const tipoUpper = tipo.toUpperCase();
+    const titulo = titulos[tipoUpper] || '📢 Aviso de Portería';
+    const texto = mensaje?.trim() || mensajesDefault[tipoUpper] || 'Tienes una notificación de portería.';
+
+    const { rows: residentes } = await query(
+      `SELECT DISTINCT u.id as usuario_id
+       FROM contratos_residencia cr
+       JOIN personas p ON cr.persona_id = p.id
+       JOIN usuarios u ON u.persona_id = p.id
+       WHERE cr.unidad_id = $1 AND cr.estado = 'ACTIVO'`,
+      [unidad_id]
+    );
+
+    const enviadas = [];
+    for (const r of residentes) {
+      const n = await notificationService.notifyUser(r.usuario_id, {
+        condominioId,
+        titulo,
+        mensaje: texto,
+        tipo: `PORTERIA_${tipoUpper}`,
+        dataPayload: { unidad_id, tipo: tipoUpper, conserje_id: conserjeId }
+      });
+      if (n) enviadas.push(n);
+    }
+
+    return {
+      unidad_id,
+      tipo: tipoUpper,
+      residentes_notificados: enviadas.length
+    };
   }
 }
 

@@ -43,7 +43,10 @@ class PersonasRepository {
 
   async findByCI(ci) {
     const { rows } = await query(
-      `SELECT * FROM personas WHERE ci = $1 AND deleted_at IS NULL`,
+      `SELECT p.*, u.id as usuario_id, u.activo as usuario_activo
+       FROM personas p
+       LEFT JOIN usuarios u ON u.persona_id = p.id AND u.deleted_at IS NULL
+       WHERE p.ci = $1 AND p.deleted_at IS NULL`,
       [ci]
     );
     return rows[0] || null;

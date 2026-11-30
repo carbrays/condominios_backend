@@ -12,12 +12,28 @@ const allowedMimeTypes = [
 
 const storage = multer.memoryStorage();
 
+const extToMime = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.heic': 'image/heic',
+  '.pdf': 'application/pdf'
+};
+
 const fileFilter = (req, file, cb) => {
   if (allowedMimeTypes.includes(file.mimetype)) {
-    cb(null, true);
-  } else {
-    cb(new Error(`Tipo de archivo no permitido: ${file.mimetype}. Formatos aceptados: JPG, PNG, WEBP, PDF`));
+    return cb(null, true);
   }
+  // Clientes móviles (ej. Flutter http.MultipartFile) a veces envían application/octet-stream
+  if (file.mimetype === 'application/octet-stream' && file.originalname) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (extToMime[ext]) {
+      file.mimetype = extToMime[ext];
+      return cb(null, true);
+    }
+  }
+  cb(new Error(`Tipo de archivo no permitido: ${file.mimetype}. Formatos aceptados: JPG, PNG, WEBP, PDF`));
 };
 
 const upload = multer({

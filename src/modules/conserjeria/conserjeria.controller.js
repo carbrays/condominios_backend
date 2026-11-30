@@ -139,6 +139,33 @@ class ConserjeriaController {
       next(error);
     }
   }
+
+  // Botón de pánico / emergencia
+  async activarPanico(req, res, next) {
+    try {
+      if (req.rol === 'SUPER_ADMIN') {
+        return res.status(403).json({
+          success: false,
+          message: 'El superadministrador no tiene habilitado el botón de pánico',
+          code: 'FORBIDDEN_SUPER_ADMIN'
+        });
+      }
+      const alerta = await conserjeriaService.activarPanico(req.condominioId, req.body, req.user.usuario_id);
+      return successResponse(res, alerta, 'Alerta de emergencia enviada a conserjería', 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // Notificación rápida de 1 toque desde portería (RF-11)
+  async notificarRapido(req, res, next) {
+    try {
+      const result = await conserjeriaService.notificarRapido(req.condominioId, req.body, req.user.usuario_id);
+      return successResponse(res, result, 'Notificación enviada al residente', 201);
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new ConserjeriaController();

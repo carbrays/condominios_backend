@@ -2,8 +2,10 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
+const jwt = require('jsonwebtoken');
 const path = require('path');
 const env = require('./config/env');
+const storageService = require('./services/storage.service');
 const { errorHandler, notFoundHandler } = require('./middlewares/error.middleware');
 
 // Importación de módulos
@@ -23,6 +25,7 @@ const incidenciasRoutes = require('./modules/incidencias/incidencias.routes');
 const reputacionRoutes = require('./modules/reputacion/reputacion.routes');
 const notificacionesRoutes = require('./modules/notificaciones/notificaciones.routes');
 const auditoriaRoutes = require('./modules/auditoria/auditoria.routes');
+const documentosRoutes = require('./modules/documentos/documentos.routes');
 
 const app = express();
 
@@ -58,7 +61,43 @@ app.use('/api', limiter);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Servidor de archivos estáticos para uploads locales
+// Protección y descifrado al vuelo para documentos sensibles (Folios Reales, CIs, Contratos - RNF-01)
+app.get('/uploads/documentos/:filename', (req, res) => {
+  const authHeader = req.headers.authorization;
+  const token = (authHeader && authHeader.startsWith('Bearer '))
+    ? authHeader.split(' ')[1]
+    : req.query.token;
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: 'Autenticación requerida para acceder a documentos legales',
+      code: 'UNAUTHORIZED'
+    });
+  }
+
+  try {
+    jwt.verify(token, env.JWT.secret);
+  } catch (err) {
+    return res.status(401).json({
+      success: false,
+      message: 'Token inválido o expirado',
+      code: 'TOKEN_INVALID'
+    });
+  }
+
+  const safeFilename = path.basename(req.params.filename);
+  const decrypted = storageService.readFileDecrypted(`/uploads/documentos/${safeFilename}`);
+  if (!decrypted) {
+    return res.status(404).json({ success: false, message: 'Documento no encontrado', code: 'FILE_NOT_FOUND' });
+  }
+
+  res.setHeader('Content-Type', decrypted.mimeType);
+  res.setHeader('Content-Disposition', `inline; filename="${decrypted.fileName}"`);
+  return res.send(decrypted.buffer);
+});
+
+// Servidor de archivos estáticos para uploads locales no sensibles
 app.use('/uploads', express.static(env.STORAGE.localPath));
 
 // Health check endpoint
@@ -87,6 +126,7 @@ app.use('/api/v1/incidencias', incidenciasRoutes);
 app.use('/api/v1/reputacion', reputacionRoutes);
 app.use('/api/v1/notificaciones', notificacionesRoutes);
 app.use('/api/v1/auditoria', auditoriaRoutes);
+app.use('/api/v1/documentos', documentosRoutes);
 
 // Manejo de errores
 app.use(notFoundHandler);

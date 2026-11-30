@@ -11,5 +11,7 @@ router.use(requireTenant);
 
 router.get('/', requirePermission('SERVICIO_VER'), serviciosController.listar);
 router.post('/', requirePermission('SERVICIO_CREAR'), upload.single('imagen'), handleUploadError, serviciosController.registrar);
+router.patch('/:id/fecha-limite', requirePermission('SERVICIO_VER'), serviciosController.actualizarFechaLimite);
+router.patch('/:id/pagado', requirePermission('SERVICIO_VER'), serviciosController.marcarPagado);
 
 module.exports = router;

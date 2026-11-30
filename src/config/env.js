@@ -36,5 +36,18 @@ module.exports = {
     clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
     privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH
+  },
+
+  ENCRYPTION: {
+    key: process.env.ENCRYPTION_KEY || 'condominios_aes256_dev_secret_key_32b'
+  },
+
+  SMTP: {
+    host: process.env.SMTP_HOST || '',
+    port: parseInt(process.env.SMTP_PORT, 10) || 587,
+    secure: process.env.SMTP_SECURE === 'true',
+    user: process.env.SMTP_USER || '',
+    pass: process.env.SMTP_PASS || '',
+    from: process.env.SMTP_FROM || 'no-reply@condominios.local'
   }
 };

@@ -14,10 +14,20 @@ router.get('/', requirePermission('AUDITORIA_VER'), async (req, res, next) => {
     const page = parseInt(req.query.page, 10) || 1;
     const limit = parseInt(req.query.limit, 10) || 50;
     const entidad = req.query.entidad || null;
+    const accion = req.query.accion || null;
+    const q = req.query.q || null;
+    const fechaDesde = req.query.fecha_desde || null;
+    const fechaHasta = req.query.fecha_hasta || null;
+    const usuarioId = req.query.usuario_id || null;
 
     const { items, total } = await auditoriaService.listar({
       condominioId: req.condominioId,
+      usuarioId,
       entidad,
+      accion,
+      q,
+      fechaDesde,
+      fechaHasta,
       page,
       limit
     });

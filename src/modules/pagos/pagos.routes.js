@@ -10,7 +10,11 @@ router.use(authenticateJWT);
 router.use(requireTenant);
 
 router.get('/cuentas', pagosController.getCuentasBancarias);
+router.get('/qr-dinamico/:expensa_id', pagosController.generarQrDinamico);
+router.post('/qr-dinamico', pagosController.generarQrDinamico);
 router.post('/cuentas', requirePermission('PAGO_VALIDAR'), upload.single('qr_imagen'), handleUploadError, pagosController.createCuentaBancaria);
+router.put('/cuentas/:id', requirePermission('PAGO_VALIDAR'), upload.single('qr_imagen'), handleUploadError, pagosController.updateCuentaBancaria);
+router.delete('/cuentas/:id', requirePermission('PAGO_VALIDAR'), pagosController.deactivateCuentaBancaria);
 
 router.get('/', requirePermission('PAGO_VER'), pagosController.listar);
 router.get('/:id', requirePermission('PAGO_VER'), pagosController.findById);

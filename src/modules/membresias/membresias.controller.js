@@ -23,7 +23,7 @@ class MembresiasController {
         ...req.body,
         condominio_id: condominioId
       };
-      const nueva = await membresiasService.create(payload, req.user.usuario_id);
+      const nueva = await membresiasService.create(payload, req.user.usuario_id, req.rol);
       return successResponse(res, nueva, 'Membresía asignada correctamente', 201);
     } catch (error) {
       next(error);

@@ -32,4 +32,10 @@ router.post('/qr/validar', requirePermission('CONSERJERIA_GESTIONAR'), conserjer
 // Sincronización Offline
 router.post('/offline/sync', requirePermission('CONSERJERIA_GESTIONAR'), conserjeriaController.sincronizarOffline);
 
+// Botón de pánico / emergencia (disponible para residentes y personal del condominio)
+router.post('/panico', conserjeriaController.activarPanico);
+
+// Notificación instantánea de 1 toque (RF-11)
+router.post('/notificar-rapido', requirePermission('CONSERJERIA_GESTIONAR'), conserjeriaController.notificarRapido);
+
 module.exports = router;

@@ -26,7 +26,7 @@ class CondominiosController {
 
   async create(req, res, next) {
     try {
-      const nuevo = await condominiosService.create(req.body, req.user.usuario_id);
+      const nuevo = await condominiosService.create(req.body, req.user.usuario_id, req.file);
       return successResponse(res, nuevo, 'Condominio creado exitosamente', 201);
     } catch (error) {
       next(error);
@@ -35,7 +35,7 @@ class CondominiosController {
 
   async update(req, res, next) {
     try {
-      const actualizado = await condominiosService.update(req.params.id, req.body, req.user.usuario_id);
+      const actualizado = await condominiosService.update(req.params.id, req.body, req.user.usuario_id, req.file);
       return successResponse(res, actualizado, 'Condominio actualizado exitosamente');
     } catch (error) {
       next(error);
